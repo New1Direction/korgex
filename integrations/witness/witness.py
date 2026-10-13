@@ -34,8 +34,8 @@ def canonicalize(value) -> bytes:
 
 
 def chain_hash(event: dict, key: bytes | None = None) -> str:
-    """SHA-256 (or HMAC-SHA256 with a key) over the event minus its own entry_hash."""
-    pre = {k: v for k, v in event.items() if k != "entry_hash"}
+    """SHA-256 (or HMAC-SHA256 with a key) over the event minus entry_hash/event_sig."""
+    pre = {k: v for k, v in event.items() if k not in ("entry_hash", "event_sig")}
     data = canonicalize(pre)
     if key:
         return hmac.new(key, data, hashlib.sha256).hexdigest()

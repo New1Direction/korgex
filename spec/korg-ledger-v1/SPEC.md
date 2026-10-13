@@ -27,6 +27,7 @@ can hold their events interleaved — is specified in [`EVENTS.md`](./EVENTS.md)
 |---|---|---|
 | `prev_hash` | hex string (64) | the previous event's `entry_hash`, or the genesis anchor for the first event |
 | `entry_hash` | hex string (64) | this event's hash (see §3) |
+| `event_sig` | hex string (128), optional | canonical Korg's per-event Ed25519 signature over the preimage (see §8); excluded from the preimage |
 
 `GENESIS_HASH` = `"0" * 64` (64 zero characters).
 
@@ -41,9 +42,12 @@ what make the hash reproducible across languages):
 4. **Non-ASCII escaped** as `\uXXXX`; output is pure ASCII (so there is no UTF-8
    encoding ambiguity). Encode the resulting ASCII string to bytes.
 
-Reference: `json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")`.
-Equivalent to RFC 8785 (JCS) for the JSON subset korg emits (objects, arrays,
-strings, integers, booleans, null — no floats).
+5. **Number domain** — integers MUST be within ±(2^53−1); NaN/±Infinity are
+   rejected (see §7).
+
+Reference: `json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")`
+after the range check. Equivalent to RFC 8785 (JCS) for the JSON subset korg emits
+(objects, arrays, strings, integers, booleans, null — no floats).
 
 ```
 canonicalize({"z": [3, 2], "a": {"y": 1, "x": 2}})  ==  b'{"a":{"x":2,"y":1},"z":[3,2]}'
@@ -63,11 +67,14 @@ tip or you are not conformant.
 
 ## 3. `entry_hash`
 
-The **preimage** is the canonicalization of the event with its `entry_hash`
-field removed (`prev_hash` IS included — that is what links the chain):
+The **preimage** is the canonicalization of the event with its `HASH_FIELDS`
+removed — `HASH_FIELDS = ["entry_hash", "event_sig"]` in every implementation.
+`prev_hash` IS included; that is what links the chain. `event_sig` is excluded
+because it is a signature *over* the preimage (§8); an implementation that hashes
+it reports every signed canonical-Korg journal as tampered.
 
 ```
-preimage = canonicalize({ k: v for k, v in event if k != "entry_hash" })
+preimage = canonicalize({ k: v for k, v in event if k not in HASH_FIELDS })
 entry_hash = sha256(preimage).hexdigest()                 # tamper-EVIDENT
 entry_hash = hmac_sha256(key, preimage).hexdigest()       # tamper-PROOF (key present)
 ```
@@ -89,6 +96,8 @@ order, tracking `expected_prev` (starts at `GENESIS_HASH`):
 
 - if `entry_hash` is absent → error "not chained";
 - if `prev_hash != expected_prev` → error "broken link" (insert/delete/reorder);
+- if the event is outside the number domain (§7) → error "not canonicalizable"
+  (the event is unverifiable — report it, never crash and never call it tampered);
 - if `chain_hash(event, key) != entry_hash` → error "content tampered";
 - set `expected_prev = entry_hash`.
 
@@ -111,6 +120,10 @@ truncation sound (cutting at seq N never orphans a survivor).
   `seq`.
 - the HMAC vector uses key `"korg-conformance-key"`; verifying it with no key
   MUST fail.
+- `signed-intact.jsonl` is canonical Korg's signed fixture, vendored byte-for-byte
+  (see §8) and never regenerated; its `event_sig_pubkey` verifies every
+  `event_sig` over the §3 preimage. `signed-tampered.jsonl` edits event 2 and
+  keeps its stale `entry_hash` + `event_sig`.
 
 Run the reference harness: `python3 spec/korg-ledger-v1/conformance.py`
 (exit 0 = conformant). Regenerate vectors: `python3 spec/korg-ledger-v1/_generate_vectors.py`.
@@ -120,5 +133,32 @@ Run the reference harness: `python3 spec/korg-ledger-v1/conformance.py`
 - v1 defines integrity (chain) and causal well-formedness (DAG). It does **not**
   define event semantics, signatures over the chain *tip* (an Ed25519 signature
   over the final `entry_hash` is a v1.1 candidate), or transport.
-- Floats are out of scope for v1 canonicalization (korg events don't emit them);
-  add them under JCS number rules in a future version if needed.
+- **Number domain** (matches canonical Korg). Canonicalizable integers are within
+  ±(2^53−1), the range a JS `Number` represents exactly. Every verifier rejects
+  integers beyond it and NaN/±Infinity (not valid JSON) as "not canonicalizable".
+  Finite floats are out of scope: Python hashes them, but the in-browser verifier
+  (`src/assets/korg_verify.js`) reports such an event unverifiable because JS and
+  Python format floats differently (`1e-05` vs `0.00001`). korgex's writers store
+  out-of-domain integers and NaN/Infinity as their exact string form
+  (`ledger_spec.to_number_domain`) so recording a tool call never fails.
+
+## 8. Compatibility with canonical Korg
+
+korgex is a reference client of [canonical Korg](https://github.com/New1Direction/korg)
+(`spec/korg-ledger-v1/SPEC.md` §8 there). Journals written by either verify in the
+other, in Python and in the browser:
+
+- **`event_sig`**: optional lowercase-hex Ed25519 signature (64 bytes) over the
+  raw §3 preimage bytes. It is excluded from the preimage, so signed and unsigned
+  journals chain identically and every pre-existing vector is unchanged. korgex
+  does not write `event_sig` and its chain verifiers do not check it: the
+  signature is attributability, not integrity. Because it sits outside the hash,
+  stripping or altering it does not break the chain. To rely on it, verify it
+  against a pinned public key (`preimage()` in `src/ledger_spec.py` returns the
+  signed bytes).
+- **Number domain**: as §7.
+- **Key order**: by Unicode code point in every implementation (the browser
+  verifier does not use UTF-16 code-unit `Array.sort()`).
+- **Oracle**: `signed-intact.jsonl` (Korg's `crates/korg-verify/tests/fixtures/signed-events.jsonl`,
+  signed with seed `[42; 32]`) is verified by `tests/test_ledger_conformance.py`
+  (chain + signatures) and `tests/test_audit_report.py` (browser verifier).

@@ -65,3 +65,16 @@ def test_seq_return():
     assert s2 == 2
     assert s3 == 3
     assert len(c.events) == 3
+
+def test_out_of_domain_numbers_are_recorded_as_exact_strings():
+    # korg-ledger@v1 number domain: integers beyond ±(2^53-1) and NaN/Infinity
+    # cannot be hashed identically by every verifier. Recording one must neither
+    # crash the agent nor produce an unverifiable event — the writer stores the
+    # exact value as a string instead.
+    c = KL.InMemoryLedgerClient(source_agent="tester")
+    c.record_tool_call("calc", {"n": 2**64, "ok": 2**53 - 1, "f": 0.5},
+                       {"vals": [float("nan"), -float("inf")]}, True, 0)
+    ev = c.events[0]
+    assert ev["args"] == {"n": "18446744073709551616", "ok": 2**53 - 1, "f": 0.5}
+    assert ev["result"] == {"vals": ["nan", "-inf"]}
+    assert verify_chain(c.events) == []

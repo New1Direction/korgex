@@ -40,7 +40,8 @@ def _run_js_verifier(events: list) -> dict:
         (async () => {{
           const errors = await v.verifyChain(events);
           let computedTip = v.GENESIS;
-          for (const e of events) computedTip = await v.chainHash(e);
+          try {{ for (const e of events) computedTip = await v.chainHash(e); }}
+          catch {{ computedTip = null; }}  // out-of-domain event: verifyChain reports it
           process.stdout.write(JSON.stringify({{ computedTip, errors }}));
         }})();
         """
@@ -130,3 +131,49 @@ def test_anchored_tip_is_wired_into_the_self_verifying_report():
     html = render_html(events, {"session": "demo", "vendor": "claude-code", "anchored_tip": tip})
     assert tip in html                                            # the published tip is embedded
     assert "verifyChain(working, META.anchored_tip" in html       # and the page verifies against it
+
+
+def _unkeyed_vectors() -> list:
+    vecs = json.loads(CONFORMANCE.read_text())["vectors"]
+    return [v for v in vecs if not v.get("key")]  # the in-browser verifier is unkeyed
+
+
+@pytest.mark.parametrize("vec", _unkeyed_vectors(), ids=lambda v: v["file"])
+def test_embedded_verifier_matches_every_conformance_vector(vec):
+    """Same oracle as the Python harness — including canonical Korg's signed
+    journal, whose `event_sig` fields must stay out of the preimage."""
+    result = _run_js_verifier(_load_vector(vec["file"]))
+    if vec["verify"] == "intact":
+        assert result["errors"] == [], result["errors"]
+        assert result["computedTip"] == vec["tip_entry_hash"]
+    else:
+        seq = int(vec["error_contains"].split()[-1])
+        assert any(e.get("seq") == seq for e in result["errors"]), \
+            result["errors"]
+
+
+def test_embedded_verifier_sorts_keys_by_code_point():
+    """Python sorts keys by code point: U+FFFF before U+1F600. UTF-16 code-unit
+    order puts the surrogate pair (0xD83D…) first, which would hash differently."""
+    from src import ledger_spec as S
+
+    ev = {"seq_id": 1, "args": {"\U0001F600": 1, "￿": 2}, "prev_hash": S.GENESIS_HASH}
+    ev["entry_hash"] = S.chain_hash(ev)
+    result = _run_js_verifier([ev])
+    assert result["errors"] == []
+    assert result["computedTip"] == ev["entry_hash"]
+
+
+def test_embedded_verifier_enforces_the_number_domain():
+    """Integers up to ±(2^53-1) verify; anything a JS Number can't reproduce
+    exactly is reported unverifiable at its seq — never 'content tampered'."""
+    from src import ledger_spec as S
+
+    ok = {"seq_id": 1, "args": {"n": 2**53 - 1, "m": -(2**53 - 1)}, "prev_hash": S.GENESIS_HASH}
+    ok["entry_hash"] = S.chain_hash(ok)
+    big = {"seq_id": 2, "args": {"n": 2**53}, "prev_hash": ok["entry_hash"], "entry_hash": "f" * 64}
+    flt = {"seq_id": 3, "args": {"t": 1e-05}, "prev_hash": big["entry_hash"]}
+    flt["entry_hash"] = S.chain_hash(flt)  # Python hashes "1e-05"; JS would print 0.00001
+    result = _run_js_verifier([ok, big, flt])
+    assert [(e["seq"], e["why"].split(" (")[0]) for e in result["errors"]] == [
+        (2, "not canonicalizable"), (3, "not canonicalizable")]

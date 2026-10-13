@@ -305,7 +305,7 @@ function narrative(evts) {
 
 function renderChain(evts, errs) {
   const brokenLink = new Set(errs.filter((e) => e.why.includes('link')).map((e) => e.seq));
-  const brokenContent = new Set(errs.filter((e) => e.why.includes('tamper')).map((e) => e.seq));
+  const brokenContent = new Set(errs.filter((e) => e.why.includes('tamper') || e.why.includes('canonicalizable')).map((e) => e.seq));
   const el = $('chain'); el.innerHTML = '';
   evts.forEach((e, i) => {
     if (i > 0) {
@@ -330,6 +330,10 @@ async function verifyAndRender() {
   if (errs.length === 0) {
     v.className = 'verdict ok'; tag.textContent = 'CHAIN INTACT';
     why.textContent = 'Every event hashes to its recorded entry_hash and links unbroken from genesis. This record was not edited, deleted, reordered, or spliced after the fact — re-verified locally just now.';
+  } else if (errs.every((e) => e.why.includes('canonicalizable'))) {
+    // Out-of-domain numbers (SPEC §7): not evidence of tampering, but not provably intact either.
+    v.className = 'verdict bad'; tag.textContent = 'UNVERIFIABLE — ' + errs.length + ' event' + (errs.length > 1 ? 's' : '');
+    why.textContent = 'These events hold numbers outside the korg-ledger@v1 domain (floats, or integers beyond ±(2^53−1)), so this browser cannot reproduce their hashes. Verify the journal with the Python or Rust verifier.  ' + errs.map((e) => '#' + e.seq + ': ' + e.why).slice(0, 3).join('  ·  ');
   } else {
     v.className = 'verdict bad'; tag.textContent = 'TAMPERED — ' + errs.length + ' issue' + (errs.length > 1 ? 's' : '');
     const where = [...new Set(errs.map((e) => '#' + e.seq))].join(', ');

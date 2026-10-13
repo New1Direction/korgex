@@ -161,3 +161,51 @@ def test_surrogate_pair_canonicalization_is_pinned():
     assert S.canonicalize({"x": "\U0001F600"}) == b'{"x":"\\ud83d\\ude00"}'
     assert S.canonicalize({"x": "\U00010000"}) == b'{"x":"\\ud800\\udc00"}'
     assert S.canonicalize({"x": "中"}) == b'{"x":"\\u4e2d"}'
+
+
+# ── canonical Korg compatibility: event_sig + number domain ─────────────────
+# Canonical Korg (github.com/New1Direction/korg, SPEC §8.1) signs each event's
+# preimage into an `event_sig` field, so `event_sig` must be excluded from the
+# preimage exactly like `entry_hash`. Hashing it made every signed Korg journal
+# verify as "content tampered".
+
+def test_event_sig_is_excluded_from_the_preimage():
+    ev = {"seq_id": 1, "tool_name": "x", "prev_hash": S.GENESIS_HASH}
+    assert S.chain_hash(dict(ev, event_sig="ab" * 64)) == S.chain_hash(ev)
+    # ...but every other field is still covered
+    assert S.chain_hash(dict(ev, event_sigs="ab" * 64)) != S.chain_hash(ev)
+
+
+def test_signed_korg_vector_signatures_cover_our_preimage():
+    # The vendored canonical-Korg fixture was signed by Korg's own writer. Its
+    # Ed25519 signatures verify only over the exact bytes Korg hashes, so this
+    # proves S.preimage is byte-identical to canonical Korg's preimage.
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    vec = [v for v in _load_vectors() if v["file"] == "signed-intact.jsonl"][0]
+    pk = Ed25519PublicKey.from_public_bytes(bytes.fromhex(vec["event_sig_pubkey"]))
+    events = _read_jsonl(vec["file"])
+    assert all("event_sig" in e for e in events)
+    for e in events:
+        pk.verify(bytes.fromhex(e["event_sig"]), S.preimage(e))  # raises if invalid
+    tampered = _read_jsonl("signed-tampered.jsonl")[1]
+    with pytest.raises(Exception):
+        pk.verify(bytes.fromhex(tampered["event_sig"]), S.preimage(tampered))
+
+
+def test_canonicalize_enforces_the_safe_number_domain():
+    limit = 2**53 - 1
+    assert S.canonicalize([limit, -limit]) == b"[9007199254740991,-9007199254740991]"
+    for bad in (limit + 1, -(limit + 1), float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            S.canonicalize({"nested": [bad]})
+
+
+def test_verify_chain_reports_out_of_domain_events_without_crashing():
+    ev = {"seq_id": 1, "args": {"n": 2**53}, "prev_hash": S.GENESIS_HASH,
+          "entry_hash": "0" * 64}
+    nxt = {"seq_id": 2, "args": {}, "prev_hash": "0" * 64}
+    nxt["entry_hash"] = S.chain_hash(nxt)
+    errors = S.verify_chain([ev, nxt])
+    assert errors == ["seq 1: not canonicalizable (integer out of safe range "
+                      "(|n| > 2^53-1): 9007199254740992)"]

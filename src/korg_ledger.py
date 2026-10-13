@@ -288,8 +288,8 @@ def _build_body(
     (seq_id/prev_hash/entry_hash) are added by the locally-chaining clients,
     not here."""
     payload_refs: list[dict] = []
-    args = redact(args)
-    result = redact(result)
+    args = to_number_domain(redact(args))
+    result = to_number_domain(redact(result))
     safe_args = _maybe_content_ref(args, f"{tool_name}.args", payload_refs)
     safe_result = _maybe_content_ref(result, f"{tool_name}.result", payload_refs)
     body: dict[str, Any] = {
@@ -898,6 +898,7 @@ from src.ledger_spec import (  # noqa: E402,F401  (re-exported for back-compat)
     canonicalize,
     chain_hash,
     rewind_events,
+    to_number_domain,
     verify_chain,
     verify_dag,
 )

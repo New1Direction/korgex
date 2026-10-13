@@ -1,6 +1,6 @@
 {
   "spec_version": "korg-ledger@v1",
-  "canonicalization": "JSON, keys sorted by code point, separators (',',':'), non-ASCII \\uXXXX-escaped; preimage = event minus entry_hash",
+  "canonicalization": "JSON, keys sorted by code point, separators (',',':'), non-ASCII \\uXXXX-escaped; integers within +/-(2^53-1); preimage = event minus entry_hash and event_sig",
   "hmac": "HMAC-SHA256 over the same preimage when a key is present",
   "vectors": [
     {
@@ -32,6 +32,19 @@
       "key": null,
       "verify": "tampered",
       "error_contains": "seq 3"
+    },
+    {
+      "file": "signed-intact.jsonl",
+      "key": null,
+      "verify": "intact",
+      "tip_entry_hash": "6bad90e158640671bc566bddb81f4ef25ab3c8d7533fe65768a979ac09c833c6",
+      "event_sig_pubkey": "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"
+    },
+    {
+      "file": "signed-tampered.jsonl",
+      "key": null,
+      "verify": "tampered",
+      "error_contains": "seq 2"
     }
   ]
 }

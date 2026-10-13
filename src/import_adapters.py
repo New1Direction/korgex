@@ -178,8 +178,8 @@ def to_ledger_events(actions: list, source_agent: str) -> list:
             "seq_id": seq,
             "source_agent": source_agent,
             "tool_name": tool_name,
-            "args": redact(args),
-            "result": redact(result),
+            "args": S.to_number_domain(redact(args)),
+            "result": S.to_number_domain(redact(result)),
             "success": True,
             "duration_ms": 0,
         }

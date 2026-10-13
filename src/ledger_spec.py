@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 
 SPEC_VERSION = "korg-ledger@v1"
 
@@ -30,7 +31,49 @@ SPEC_VERSION = "korg-ledger@v1"
 GENESIS_HASH = "0" * 64
 
 # Fields that ARE the hash/signature and so are excluded from the preimage.
-_HASH_FIELDS = ("entry_hash",)
+# `event_sig` is canonical Korg's per-event Ed25519 signature (SPEC §8.1): it signs
+# the preimage, so it cannot be part of it. Must match the Rust core and the JS
+# verifier (assets/korg_verify.js) exactly, or signed journals read as tampered.
+HASH_FIELDS = ("entry_hash", "event_sig")
+
+# Largest integer every verifier can represent exactly (a JS Number is an
+# IEEE-754 double). Beyond this, the JS verifier would hash a rounded value.
+SAFE_INT_MAX = 2**53 - 1
+
+
+def _reject_out_of_domain(value) -> None:
+    """Raise ValueError on integers beyond ±(2^53-1) (SPEC §7, number domain).
+    NaN/Infinity are rejected by ``allow_nan=False`` in canonicalize. Finite
+    floats are out of v1 scope but are left alone, matching canonical Korg."""
+    if isinstance(value, bool):
+        return
+    if isinstance(value, int):
+        if abs(value) > SAFE_INT_MAX:
+            raise ValueError(f"integer out of safe range (|n| > 2^53-1): {value}")
+    elif isinstance(value, dict):
+        for v in value.values():
+            _reject_out_of_domain(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            _reject_out_of_domain(v)
+
+
+def to_number_domain(value):
+    """Producer-side guard: return a copy of ``value`` with numbers the verifiers
+    cannot agree on (integers beyond ±(2^53-1), NaN, ±Infinity) replaced by
+    their exact string form, so recording a tool call never fails canonicalize.
+    Everything else (including finite floats) is returned unchanged."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return str(value) if abs(value) > SAFE_INT_MAX else value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, dict):
+        return {k: to_number_domain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_number_domain(v) for v in value]
+    return value
 
 
 def canonicalize(value) -> bytes:
@@ -39,22 +82,31 @@ def canonicalize(value) -> bytes:
     Rules (must hold cross-language):
       - JSON serialization with object keys sorted lexicographically by code point;
       - no insignificant whitespace (item separator ",", key separator ":");
-      - non-ASCII escaped as \\uXXXX (ASCII-only output) → no UTF-8 ambiguity.
+      - non-ASCII escaped as \\uXXXX (ASCII-only output) → no UTF-8 ambiguity;
+      - integers beyond ±(2^53-1) and NaN/Infinity raise ValueError.
     Two implementations hashing the same logical event MUST produce identical bytes.
     """
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
+    _reject_out_of_domain(value)
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("ascii")
+
+
+def preimage(event: dict) -> bytes:
+    """The canonical bytes an event's `entry_hash` (and `event_sig`) cover: the
+    event minus HASH_FIELDS, canonicalized. Raises ValueError when out of domain."""
+    return canonicalize({k: v for k, v in event.items() if k not in HASH_FIELDS})
 
 
 def chain_hash(event: dict, key: bytes | None = None) -> str:
     """Compute an event's `entry_hash`.
 
-    Preimage = canonical encoding of the event with its hash field(s) removed.
-    `prev_hash` IS part of the preimage — that is what links each entry to the
-    one before it. With `key`, the digest is HMAC-SHA256; otherwise SHA-256.
-    Returns lowercase hex.
+    Preimage = canonical encoding of the event with its hash/signature fields
+    (HASH_FIELDS) removed. `prev_hash` IS part of the preimage — that is what
+    links each entry to the one before it. With `key`, the digest is
+    HMAC-SHA256; otherwise SHA-256. Returns lowercase hex.
     """
-    preimage = {k: v for k, v in event.items() if k not in _HASH_FIELDS}
-    data = canonicalize(preimage)
+    data = preimage(event)
     if key is not None:
         return hmac.new(key, data, hashlib.sha256).hexdigest()
     return hashlib.sha256(data).hexdigest()
@@ -91,7 +143,15 @@ def verify_chain(events: list, key: bytes | None = None,
             errors.append(
                 f"seq {sid}: prev_hash breaks the chain "
                 f"(an event was inserted, deleted, or reordered)")
-        if chain_hash(e, key=key) != stored:
+        try:
+            computed = chain_hash(e, key=key)
+        except ValueError as ex:
+            # Out-of-domain number: verifiers in other languages could not agree
+            # on these bytes, so report the event unverifiable — never crash.
+            errors.append(f"seq {sid}: not canonicalizable ({ex})")
+            expected_prev = stored
+            continue
+        if computed != stored:
             errors.append(f"seq {sid}: entry_hash mismatch (content was tampered)")
         expected_prev = stored
     if expected_tip is not None:

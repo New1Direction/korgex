@@ -21,6 +21,14 @@ HERE = os.path.dirname(__file__)
 VEC = os.path.join(HERE, "vectors")
 HMAC_KEY = "korg-conformance-key"
 
+# Canonical Korg's signed fixture, vendored byte-for-byte and NEVER regenerated:
+# crates/korg-verify/tests/fixtures/signed-events.jsonl in github.com/New1Direction/korg
+# (signed by korg's Python writer, Ed25519 seed [42; 32]). Each event carries an
+# `event_sig` over its preimage, so it only verifies if `event_sig` is excluded from
+# the preimage (SPEC §3). SIGNED_PUBKEY is the matching raw public key (hex).
+SIGNED_INTACT = "signed-intact.jsonl"
+SIGNED_PUBKEY = "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"
+
 # Deterministic base events — representative of a real korgex run, no clocks/RNG.
 BASE = [
     {"schema_version": "1.0", "seq_id": 1, "source_agent": "agent:conformance",
@@ -72,6 +80,11 @@ def chain(events, key=None):
     return out
 
 
+def read_jsonl(name):
+    with open(os.path.join(VEC, name)) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
 def write_jsonl(name, events):
     with open(os.path.join(VEC, name), "w") as f:
         for e in events:
@@ -93,16 +106,24 @@ def main():
     # tampered: delete the middle event (breaks event 3's prev_hash link)
     tdelete = [dict(basic[0]), dict(basic[2])]
 
+    # tampered signed: edit event 2's tool args, keeping its (now-stale) entry_hash
+    # AND event_sig — a signed journal must still localize real tampering.
+    signed = read_jsonl(SIGNED_INTACT)
+    tsigned = [dict(e) for e in signed]
+    tsigned[1] = dict(tsigned[1], event=dict(tsigned[1]["event"], args={"file": "evil.py"}))
+
     write_jsonl("basic-intact.jsonl", basic)
     write_jsonl("hmac-intact.jsonl", hmacv)
     write_jsonl("nonbmp-intact.jsonl", nonbmp)
     write_jsonl("tampered-content.jsonl", tcontent)
     write_jsonl("tampered-deletion.jsonl", tdelete)
+    write_jsonl("signed-tampered.jsonl", tsigned)
 
     manifest = {
         "spec_version": S.SPEC_VERSION,
         "canonicalization": "JSON, keys sorted by code point, separators (',',':'), "
-                            "non-ASCII \\uXXXX-escaped; preimage = event minus entry_hash",
+                            "non-ASCII \\uXXXX-escaped; integers within +/-(2^53-1); "
+                            "preimage = event minus entry_hash and event_sig",
         "hmac": "HMAC-SHA256 over the same preimage when a key is present",
         "vectors": [
             {"file": "basic-intact.jsonl", "key": None, "verify": "intact",
@@ -115,6 +136,11 @@ def main():
              "error_contains": "seq 2"},
             {"file": "tampered-deletion.jsonl", "key": None, "verify": "tampered",
              "error_contains": "seq 3"},
+            {"file": SIGNED_INTACT, "key": None, "verify": "intact",
+             "tip_entry_hash": signed[-1]["entry_hash"],
+             "event_sig_pubkey": SIGNED_PUBKEY},
+            {"file": "signed-tampered.jsonl", "key": None, "verify": "tampered",
+             "error_contains": "seq 2"},
         ],
     }
     with open(os.path.join(HERE, "conformance.json"), "w") as f:
@@ -124,6 +150,7 @@ def main():
     print("  basic  tip:", basic[-1]["entry_hash"])
     print("  hmac   tip:", hmacv[-1]["entry_hash"])
     print("  nonbmp tip:", nonbmp[-1]["entry_hash"])
+    print("  signed tip:", signed[-1]["entry_hash"], "(frozen, from canonical Korg)")
 
 
 if __name__ == "__main__":
