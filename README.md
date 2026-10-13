@@ -7,7 +7,7 @@
   <a href="https://pypi.org/project/korgex/"><img src="https://img.shields.io/pypi/dm/korgex?color=3fb950&label=downloads" alt="PyPI downloads"></a>
   <a href="https://pypi.org/project/korgex/"><img src="https://img.shields.io/pypi/pyversions/korgex?color=2dd4bf" alt="Python versions"></a>
   <a href="https://github.com/New1Direction/korgex/actions/workflows/tests.yml"><img src="https://github.com/New1Direction/korgex/actions/workflows/tests.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/tests-1%2C608%20passing-3fb950" alt="tests">
+  <img src="https://img.shields.io/badge/tests-1%2C657%20passing-3fb950" alt="tests">
   <a href="https://registry.modelcontextprotocol.io/"><img src="https://img.shields.io/badge/MCP-registry-2dd4bf" alt="MCP registry"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
@@ -583,7 +583,7 @@ korgex/
 │   └── ...
 ├── docs/                     # CLI reference, comparison, getting-started, tools-reference, …
 ├── spec/korg-ledger-v1/      # the ledger spec (SPEC.md, EVENTS.md)
-├── tests/                    # ~1,608 passing tests
+├── tests/                    # ~1,657 passing tests
 ├── .github/workflows/        # Linux CI (3.10–3.13) + PyPI publisher (OIDC)
 ├── pyproject.toml
 └── README.md
