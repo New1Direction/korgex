@@ -137,7 +137,7 @@ korgex 内置原生的 MCP(模型上下文协议)客户端:`mcp.json` 里的任�
 
 ## 相关项目
 
-- **[korg](https://github.com/New1Direction/korg)** · **[korgchat](https://github.com/New1Direction/korgchat)** —— korg 账本周边更广的生态。
+- **[korg](https://github.com/New1Direction/korg)** · **[korgchat](https://github.com/New1Direction/korg/tree/main/apps/korgchat)** —— korg 账本周边更广的生态。
 - **[Model Context Protocol](https://modelcontextprotocol.io/)** —— korgex 同时作为客户端与服务端实现的开放 MCP 标准。
 
 ## 许可证

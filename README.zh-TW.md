@@ -137,7 +137,7 @@ korgex 內建原生的 MCP(模型上下文協定)用戶端:`mcp.json` 裡的任�
 
 ## 相關專案
 
-- **[korg](https://github.com/New1Direction/korg)** · **[korgchat](https://github.com/New1Direction/korgchat)** —— korg 帳本周邊更廣的生態。
+- **[korg](https://github.com/New1Direction/korg)** · **[korgchat](https://github.com/New1Direction/korg/tree/main/apps/korgchat)** —— korg 帳本周邊更廣的生態。
 - **[Model Context Protocol](https://modelcontextprotocol.io/)** —— korgex 同時作為用戶端與伺服端實作的開放 MCP 標準。
 
 ## 授權
