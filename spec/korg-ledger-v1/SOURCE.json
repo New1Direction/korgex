@@ -1,0 +1,20 @@
+{
+  "source": "https://github.com/New1Direction/korg/tree/main/spec/korg-ledger-v1",
+  "commit": "bb616756856be43eb0632c7b8fd4466e5e41f427",
+  "files": {
+    "SPEC.md": "e0ae70190275d37d246e4f29bdd6ad1278f571897ac892a4982ca549fba67db9",
+    "conformance.json": "e9ef76fc87aff3145dd5c5b7bd5cff5111dfe41454c7b2254ddb8fb7a112c61c",
+    "vectors/basic-intact.jsonl": "152395d986df1e122f0652dd9564c5ed06c1b21f03d8bafcf5f098f3690c8287",
+    "vectors/dag-malformed.jsonl": "54376fc42f6327dc76db89642b18d46f6f9ecb85372932f8e703f9c3cf401a4c",
+    "vectors/hmac-intact.jsonl": "d3b105e79e76c59fe4f1c988ab15a239918990c89726b4580ee4d957c1247924",
+    "vectors/mixed-shape-intact.jsonl": "529266841a798c8a688001c3c4ad172b8bd3cbdd44213be7bd51b81ee0b85f4e",
+    "vectors/nested-dag-broken.jsonl": "9bd7ebd8174aa8d67db8531f27e3f91fee9353512747c1b70e50166b8c3f09fa",
+    "vectors/nested-intact.jsonl": "9c6c426928090d8386c2f1798464ae5fbc99c24bbd124cf83cb3097e61e9b69e",
+    "vectors/nonbmp-intact.jsonl": "f2446cbcfe653e01729fcb9cd8c9dc27843a5c9951cb26157da31e3e0e8ffa0c",
+    "vectors/redacted-intact.jsonl": "5bc22d8aec22fb819f326061a26d26949bec03e38610f094c7ffaf8bcaefb5fc",
+    "vectors/redaction/korg-redact-v1.json": "72d2a61ae1c455ce700641166d756af858760df306683dba3c94fa404f60e616",
+    "vectors/tampered-content.jsonl": "f37f67f93f4adc1741dd2b542decaafd2f3a2dcde498fac187d16f41017fec0b",
+    "vectors/tampered-deletion.jsonl": "0746424959fa98ca0e17a6512c3d3d6d17ff19ee6374537971aba2fed1d58291",
+    "vectors/unredacted-intact.jsonl": "c5f8a2222be98b714a220f6a90808a55aebcc2d72cd79476f5b980db521681d2"
+  }
+}

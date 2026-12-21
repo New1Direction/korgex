@@ -30,11 +30,17 @@ def run() -> int:
         manifest = json.load(f)
     assert manifest["spec_version"] == S.SPEC_VERSION, "version mismatch"
 
+    # korg's manifest is canonical; conformance.korgex.json adds the vectors that
+    # exist only here (see SOURCE.md).
+    with open(os.path.join(HERE, "conformance.korgex.json")) as f:
+        extra = json.load(f)
+
     failures = 0
-    for v in manifest["vectors"]:
+    for v in manifest["vectors"] + extra["vectors"]:
         events = _read_jsonl(v["file"])
         key = v["key"].encode() if v.get("key") else None
-        errors = S.verify_chain(events, key=key) + S.verify_dag(events)
+        errors = S.verify_chain(events, key=key)
+        dag = S.verify_dag(events)
         ok = True
         detail = ""
         if v["verify"] == "intact":
@@ -47,7 +53,13 @@ def run() -> int:
                 ok, detail = False, "expected tampered, verified clean"
             elif not any(v["error_contains"] in e for e in errors):
                 ok, detail = False, f"errors {errors} missing {v['error_contains']!r}"
-        print(f"  [{'PASS' if ok else 'FAIL'}] {v['file']:<26} {v['verify']:<8} {detail}")
+        if "dag" in v:
+            want_dag = v.get("dag_errors", []) if v["dag"] == "broken" else []
+            if ok and dag != want_dag:
+                ok, detail = False, f"dag errors {dag} != expected {want_dag}"
+        elif ok and v["verify"] == "intact" and dag:
+            ok, detail = False, f"expected a sound DAG, got {dag}"
+        print(f"  [{'PASS' if ok else 'FAIL'}] {v['file']:<26} {v['verify']:<8} dag={v.get('dag', '-'):<7} {detail}")
         failures += 0 if ok else 1
 
     print(f"\nkorg-ledger@v1 conformance: {'PASS' if not failures else f'{failures} FAILURE(S)'}")

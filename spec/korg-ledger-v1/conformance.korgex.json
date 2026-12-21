@@ -1,0 +1,19 @@
+{
+  "note": "Vectors that exist only in korgex. They are not part of korg's conformance.json. The signed journal was written by Korg's own writer.",
+  "spec_version": "korg-ledger@v1",
+  "vectors": [
+    {
+      "file": "signed-intact.jsonl",
+      "key": null,
+      "verify": "intact",
+      "tip_entry_hash": "6bad90e158640671bc566bddb81f4ef25ab3c8d7533fe65768a979ac09c833c6",
+      "event_sig_pubkey": "197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"
+    },
+    {
+      "file": "signed-tampered.jsonl",
+      "key": null,
+      "verify": "tampered",
+      "error_contains": "seq 2"
+    }
+  ]
+}

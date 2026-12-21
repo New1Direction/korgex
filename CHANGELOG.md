@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The ledger specification is now korg's copy.** `spec/korg-ledger-v1/SPEC.md`, `conformance.json` and the vectors are copied byte for byte from korg (revision 1.1) and pinned by SHA-256 in `SOURCE.json`. A test fails if one is edited here. The two signed-journal vectors that exist only in korgex moved to `conformance.korgex.json`.
+- **`verify_dag` follows revision 1.1 of the spec.** It reads the causal parent from `metadata.triggered_by` as well as the top level, rejects a parent that is not an integer, and reports a conflict when both are present and differ. A journal with a malformed link that passed before can now fail. The error strings match korg's Rust, JavaScript and Python verifiers.
+
 ## [0.38.0] — 2026-10-13
 
 ### Fixed

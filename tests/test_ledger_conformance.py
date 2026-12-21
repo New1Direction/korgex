@@ -30,6 +30,8 @@ from src import ledger_spec as S  # noqa: E402
 SPEC_DIR = os.path.join(ROOT, "spec", "korg-ledger-v1")
 VECTORS_DIR = os.path.join(SPEC_DIR, "vectors")
 CONFORMANCE = os.path.join(SPEC_DIR, "conformance.json")
+KORGEX_EXTRA = os.path.join(SPEC_DIR, "conformance.korgex.json")
+SOURCE = os.path.join(SPEC_DIR, "SOURCE.json")
 
 
 # ── the spec surface ────────────────────────────────────────────────────────
@@ -81,10 +83,14 @@ def test_korg_ledger_reexports_the_reference():
 # ── golden conformance vectors (the cross-impl oracle) ──────────────────────
 
 def _load_vectors():
+    """korg's canonical manifest, then the vectors that exist only in korgex."""
     with open(CONFORMANCE) as f:
         spec = json.load(f)
     assert spec["spec_version"] == "korg-ledger@v1"
-    return spec["vectors"]
+    with open(KORGEX_EXTRA) as f:
+        extra = json.load(f)
+    assert extra["spec_version"] == "korg-ledger@v1"
+    return spec["vectors"] + extra["vectors"]
 
 
 def _read_jsonl(name):
@@ -101,7 +107,10 @@ def test_conformance_manifest_present():
 def test_vector_conforms(vec):
     events = _read_jsonl(vec["file"])
     key = vec["key"].encode() if vec.get("key") else None
-    errors = S.verify_chain(events, key=key) + S.verify_dag(events)
+    # Revision 1.1 gives each vector two verdicts: the hash chain ("verify") and
+    # the causal DAG ("dag"). A journal can have an intact chain and a broken DAG.
+    errors = S.verify_chain(events, key=key)
+    dag_errors = S.verify_dag(events)
 
     if vec["verify"] == "intact":
         assert errors == [], f"{vec['file']} expected intact, got {errors}"
@@ -112,6 +121,13 @@ def test_vector_conforms(vec):
         assert errors, f"{vec['file']} expected tampered, but verified clean"
         assert any(vec["error_contains"] in e for e in errors), \
             f"{vec['file']} errors {errors} missing {vec['error_contains']!r}"
+
+    if "dag" in vec:
+        # the manifest pins the exact strings, shared with korg's Rust and JS verifiers
+        want = vec.get("dag_errors", []) if vec["dag"] == "broken" else []
+        assert dag_errors == want, f"{vec['file']} dag errors {dag_errors} != expected {want}"
+    elif vec["verify"] == "intact":
+        assert dag_errors == [], f"{vec['file']} expected a sound DAG, got {dag_errors}"
 
 
 def test_hmac_vector_fails_without_the_key():
@@ -135,13 +151,26 @@ def test_nonbmp_vector_is_registered():
     assert vecs[0].get("tip_entry_hash"), "non-BMP vector must carry a frozen tip"
 
 
-def test_nonbmp_vector_file_is_ascii_only_on_disk():
-    # The on-disk JSONL must itself be ASCII (\uXXXX-escaped) so the vector is
-    # byte-stable and git-diffable across platforms — no raw UTF-8 in the file.
-    raw = open(os.path.join(VECTORS_DIR, "nonbmp-intact.jsonl"), "rb").read()
-    assert raw.isascii(), "non-BMP vector file must be ASCII-only on disk"
-    # and it must actually contain a surrogate-pair escape (the trap it guards)
-    assert b"\\ud83d\\ude00" in raw, "expected the U+1F600 surrogate pair in the vector"
+def test_nonbmp_vector_carries_a_non_bmp_character():
+    # korg's canonical file stores the character as raw UTF-8; an older korgex copy
+    # stored it as a \uXXXX surrogate pair. Both parse to the same event, so the
+    # check is on the parsed value, not on how the file is escaped on disk.
+    events = _read_jsonl("nonbmp-intact.jsonl")
+    assert "\U0001F600" in json.dumps(events, ensure_ascii=False), \
+        "expected U+1F600 in the non-BMP vector (the trap it guards)"
+
+
+def test_spec_copy_matches_the_pinned_korg_snapshot():
+    # SPEC.md, conformance.json and the copied vectors are korg's, byte for byte.
+    # Edit them in korg, then refresh the copy and SOURCE.json (see SOURCE.md).
+    import hashlib
+    with open(SOURCE) as f:
+        source = json.load(f)
+    assert source["files"], "SOURCE.json lists no files"
+    for rel, want in source["files"].items():
+        with open(os.path.join(SPEC_DIR, rel), "rb") as f:
+            got = hashlib.sha256(f.read()).hexdigest()
+        assert got == want, f"{rel} differs from korg at {source['commit'][:12]}"
 
 
 def test_nonbmp_vector_verifies_and_reproduces_frozen_tip():
