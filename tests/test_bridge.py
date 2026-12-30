@@ -398,7 +398,7 @@ def client():
     from src.dashboard import create_app
     app = create_app()
     assert app is not None, "FastAPI not installed"
-    return TestClient(app)
+    return TestClient(app, base_url="http://127.0.0.1:8090")
 
 
 def test_dashboard_health(client):

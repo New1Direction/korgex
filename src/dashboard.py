@@ -12,6 +12,7 @@ FastAPI server + HTML interface for:
 import os
 import threading
 from typing import Optional
+from urllib.parse import urlsplit
 
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -59,12 +60,75 @@ def dashboard_exposure_warning(host: str) -> str | None:
     )
 
 
-def create_app() -> Optional[object]:
-    """Create the FastAPI dashboard app."""
+def _host_name(value: str) -> str:
+    """`127.0.0.1` of `127.0.0.1:8090`, `::1` of `[::1]:8090`; "" if it can't be read."""
+    try:
+        return (urlsplit(f"//{value.strip()}").hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+def request_refusal(headers: dict, *, bound_host: str, changes: bool) -> str | None:
+    """Why a request is refused, or None if it may go on.
+
+    Any website can make the browser send requests to 127.0.0.1. Browsers say
+    where a request comes from, so everything that changes something has to come
+    from the dashboard's own page. Programs (the VS Code sidecar, curl) send
+    neither header and go on.
+
+    On this machine the name in `Host` has to be a local one, too. A website can
+    point its own name at 127.0.0.1 (DNS rebinding) and then counts as the same
+    page for the browser.
+    """
+    host = headers.get("host", "").strip().lower()
+    if bound_host in _LOCAL_DASHBOARD_HOSTS and _host_name(host) not in _LOCAL_DASHBOARD_HOSTS:
+        return "unknown host"
+    if not changes:
+        return None
+    site = headers.get("sec-fetch-site", "").strip().lower()
+    if site and site not in {"same-origin", "none"}:
+        return "request from another website"
+    origin = headers.get("origin", "").strip().lower()
+    if origin and site != "same-origin":
+        try:
+            same = urlsplit(origin).netloc == host
+        except ValueError:
+            same = False
+        if not same:
+            return "request from another website"
+    return None
+
+
+class LocalPageOnly:
+    """ASGI middleware that turns away what `request_refusal` refuses, WebSockets included."""
+
+    def __init__(self, app, bound_host: str):
+        self.app = app
+        self.bound_host = bound_host
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in {"http", "websocket"}:
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        # Reading over a WebSocket isn't covered by the browser's same-origin rule.
+        changes = scope["type"] == "websocket" or scope["method"] not in {"GET", "HEAD", "OPTIONS"}
+        refusal = request_refusal(headers, bound_host=self.bound_host, changes=changes)
+        if refusal is None:
+            return await self.app(scope, receive, send)
+        if scope["type"] == "websocket":
+            await receive()
+            await send({"type": "websocket.close", "code": 1008, "reason": refusal})
+            return None
+        return await JSONResponse({"success": False, "error": refusal}, status_code=403)(scope, receive, send)
+
+
+def create_app(host: str | None = None) -> Optional[object]:
+    """Create the FastAPI dashboard app for the address it will listen on."""
     if not FASTAPI_AVAILABLE:
         return None
     
     app = FastAPI(title="Korgex Dashboard", version="1.0.0")
+    app.add_middleware(LocalPageOnly, bound_host=resolve_dashboard_host(host))
     
     # ─── Routes ────────────────────────────────────────────────────────
     
@@ -244,12 +308,12 @@ def _run_task_background(description: str):
 
 def start_dashboard(host: str | None = None, port: int = 8090):
     """Start the Korgex dashboard server."""
-    app = create_app()
+    host = resolve_dashboard_host(host)
+    app = create_app(host)
     if app is None:
         print("Install FastAPI: pip install fastapi uvicorn")
         return
 
-    host = resolve_dashboard_host(host)
     warning = dashboard_exposure_warning(host)
     if warning:
         print(f"⚠️  {warning}")
@@ -290,7 +354,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
         .badge.active { background: #238636; color: white; }
         .badge.waiting { background: #d29922; color: white; }
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-        .plan-step { padding: 8px 12px; background: #0d1117; border-radius: 6px; margin: 4px 0; font-size: 13px; }
+        .plan-step { padding: 8px 12px; background: #0d1117; border-radius: 6px; margin: 4px 0; font-size: 13px; white-space: pre-wrap; }
     </style>
 </head>
 <body>
@@ -342,6 +406,14 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
 
     <script>
+        // Text from a task or a plan stays text. As HTML it could press Approve by itself.
+        function box(kind, text) {
+            const div = document.createElement('div');
+            div.className = kind;
+            div.textContent = text;
+            return div;
+        }
+
         async function refreshState() {
             const resp = await fetch('/api/state');
             const state = await resp.json();
@@ -350,15 +422,12 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
             
             // Logs
             const logDiv = document.getElementById('log-content');
-            logDiv.innerHTML = state.logs.slice(-50).map(l => 
-                `<div class="log-entry ${l.type}">${l.message}</div>`
-            ).join('');
+            logDiv.replaceChildren(...state.logs.slice(-50).map(l => box(`log-entry ${l.type}`, l.message)));
             logDiv.scrollTop = logDiv.scrollHeight;
             
             // Plan
             if (state.current_plan) {
-                document.getElementById('plan-content').innerHTML = 
-                    `<div class="plan-step">${state.current_plan.replace(/\\n/g, '<br>')}</div>`;
+                document.getElementById('plan-content').replaceChildren(box('plan-step', state.current_plan));
                 if (!state.plan_approved) {
                     document.getElementById('approval-section').hidden = false;
                 } else {
