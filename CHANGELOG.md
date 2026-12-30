@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Other websites can no longer use the dashboard.** While `korgex serve` was running, any page open in the same browser could approve a plan and read the live logs. With a FastAPI version that accepts JSON without a content type, it could also start the agent or run a command through `/api/swarm/*`. The dashboard now refuses requests and WebSockets that come from another website, and host names that aren't local while it's bound to this machine. The VS Code sidecar and `curl` work as before. Behind a reverse proxy, pass the original `Host` on.
+- **Task and plan text is shown as text.** It was inserted as HTML, so text pasted into a task could run on the dashboard's own page.
+
 ### Changed
 - **The ledger specification is now korg's copy.** `spec/korg-ledger-v1/SPEC.md`, `conformance.json` and the vectors are copied byte for byte from korg (revision 1.1) and pinned by SHA-256 in `SOURCE.json`. A test fails if one is edited here. The two signed-journal vectors that exist only in korgex moved to `conformance.korgex.json`.
 - **`verify_dag` follows revision 1.1 of the spec.** It reads the causal parent from `metadata.triggered_by` as well as the top level, rejects a parent that is not an integer, and reports a conflict when both are present and differ. A journal with a malformed link that passed before can now fail. The error strings match korg's Rust, JavaScript and Python verifiers.

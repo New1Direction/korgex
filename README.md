@@ -641,7 +641,7 @@ To build locally for inspection: `python -m build` then `python -m twine check d
 These exist today; PRs welcome.
 
 - **OpenAI streaming has fewer rendered events than Anthropic.** Anthropic emits thinking blocks and message-delta usage; OpenAI emits only text and tool-call chunks. Both render correctly, but the TUI is richer for Anthropic.
-- **Dashboard authentication is not implemented.** It binds to `127.0.0.1` by default; don't set `KORGEX_DASHBOARD_HOST=0.0.0.0` without an auth-terminating reverse proxy in front.
+- **Dashboard authentication is not implemented.** It binds to `127.0.0.1` by default and turns away requests from other websites, but any program on your machine can use it. Don't set `KORGEX_DASHBOARD_HOST=0.0.0.0` without an auth-terminating reverse proxy in front.
 - **The VS Code sidecar is a legacy companion** to the dashboard; korgex's primary interface is the terminal REPL.
 
 ---
